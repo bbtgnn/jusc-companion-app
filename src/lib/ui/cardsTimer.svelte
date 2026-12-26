@@ -81,10 +81,25 @@
 <Button on:click={start} {disabled} bind:locked lock disableOnLock>
 	<div class="p-3 flex flex-row flex-nowrap justify-between">
 		<p>
-			<strong>{formatTime(currentTime)}</strong> | <strong>{cards}</strong> carte
+			<span class="sr-only">{formatTime(currentTime)}</span>
+			<!-- Lilita One digits differ in width: fixed boxes stop the jitter -->
+			<span aria-hidden="true"
+				>{#each formatTime(currentTime) as char}<span class:digit={char !== ':'}
+						>{char}</span
+					>{/each}</span
+			>
+			| {cards} carte
 		</p>
 		{#if completed}
 			<p>✅</p>
 		{/if}
 	</div>
 </Button>
+
+<style>
+	.digit {
+		display: inline-block;
+		width: 0.65em;
+		text-align: center;
+	}
+</style>

@@ -56,7 +56,7 @@
 	class:locked={isDown}
 	class:grow
 	class:basis-1={grow}
-	class="relative shrink-0"
+	class="display text-[clamp(1.125rem,5.6vw,1.5rem)] relative shrink-0"
 >
 	<slot />
 </button>
