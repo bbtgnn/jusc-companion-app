@@ -4,15 +4,18 @@
 	import Button from '$lib/ui/button.svelte';
 	import {
 		CardDetector,
-		INPUT_SIZE,
 		type Backend,
 		type Detection
 	} from '$lib/classes/cardDetector';
+	import { PileFinder } from '$lib/classes/pileFinder';
 	import { ReadingSchedule } from '$lib/classes/readingSchedule';
 	import { TestLog, type TestRun } from '$lib/classes/testLog';
 	import { TopCardTracker, type TopCard } from '$lib/classes/topCardTracker';
 
 	//
+
+	/** Side of the drawing over the video */
+	const VIEW_SIZE = 448;
 
 	/** Longest time between two readings, in milliseconds, for the tracker */
 	const MAX_READING_GAP = 4000;
@@ -170,6 +173,7 @@
 	async function readCards(detector: CardDetector) {
 		const tracker = new TopCardTracker();
 		const schedule = new ReadingSchedule(video);
+		const finder = new PileFinder();
 		const track = stream?.getVideoTracks()[0];
 		let readings = 0;
 		let previousTime = 0;
@@ -187,13 +191,19 @@
 			motion = schedule.motion;
 			if (!isDue) continue;
 
-			detection = await detector.detect(video);
+			const region = finder.getRegion(schedule.isMoving);
+			detection = await detector.detect(video, region);
 			readings++;
 
 			trackerTime += Math.min(time - previousTime, MAX_READING_GAP);
 			previousTime = time;
-			const card = tracker.update(detection.pips, trackerTime);
+			const card = tracker.update(
+				detection.pips,
+				trackerTime,
+				schedule.isMoving
+			);
 			schedule.update(tracker.isSettled);
+			finder.update(detection.pips, region, schedule.isMoving);
 			if (card) {
 				const delay = schedule.isMoving
 					? null
@@ -271,15 +281,15 @@
 		/>
 		<svg
 			class="absolute inset-0 w-full h-full"
-			viewBox="0 0 {INPUT_SIZE} {INPUT_SIZE}"
+			viewBox="0 0 {VIEW_SIZE} {VIEW_SIZE}"
 			aria-hidden="true"
 		>
 			<!-- Guide for the pile -->
 			<rect
-				x={INPUT_SIZE / 8}
-				y={INPUT_SIZE / 8}
-				width={INPUT_SIZE * 0.75}
-				height={INPUT_SIZE * 0.75}
+				x={VIEW_SIZE / 8}
+				y={VIEW_SIZE / 8}
+				width={VIEW_SIZE * 0.75}
+				height={VIEW_SIZE * 0.75}
 				rx="11"
 				fill="none"
 				stroke="white"
@@ -290,16 +300,16 @@
 				{#each detection.pips as pip}
 					<g class={pip.code === current?.code ? 'top' : 'other'}>
 						<rect
-							x={pip.x - pip.width / 2}
-							y={pip.y - pip.height / 2}
-							width={pip.width}
-							height={pip.height}
+							x={(pip.x - pip.width / 2) * VIEW_SIZE}
+							y={(pip.y - pip.height / 2) * VIEW_SIZE}
+							width={pip.width * VIEW_SIZE}
+							height={pip.height * VIEW_SIZE}
 							fill="none"
 							stroke-width="3"
 						/>
 						<text
-							x={pip.x}
-							y={pip.y - pip.height / 2 - 6}
+							x={pip.x * VIEW_SIZE}
+							y={(pip.y - pip.height / 2) * VIEW_SIZE - 6}
 							text-anchor="middle"
 							font-size="16"
 							font-weight="700"
