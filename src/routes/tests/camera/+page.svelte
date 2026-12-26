@@ -36,7 +36,7 @@
 	let stopRequested = false;
 
 	// In the address, so that it's kept when the browser reloads the page
-	let preferred: Backend = 'webgpu';
+	let preferred: Backend = 'jspi';
 
 	let log: TestLog | undefined;
 	let runs: Array<TestRun> = [];
@@ -51,7 +51,8 @@
 
 	onMount(() => {
 		const { searchParams } = new URL(location.href);
-		if (searchParams.get('build') === 'wasm') preferred = 'wasm';
+		const build = searchParams.get('build');
+		if (build && build in BUILDS) preferred = build as Backend;
 		log = new TestLog();
 		runs = log.runs;
 
@@ -219,7 +220,11 @@
 		return `${Math.round(value * 100)}%`;
 	}
 
-	const BUILDS: Record<Backend, string> = { webgpu: 'GPU', wasm: 'CPU' };
+	const BUILDS: Record<Backend, string> = {
+		jspi: 'GPU nuova',
+		webgpu: 'GPU vecchia',
+		wasm: 'CPU'
+	};
 
 	const ENDS: Record<TestRun['end'], string> = {
 		crash: '💥 Crash',
@@ -322,7 +327,8 @@
 					disabled={status === 'loading'}
 					on:change={changeBuild}
 				>
-					<option value="webgpu">GPU (veloce)</option>
+					<option value="jspi">GPU nuova (iOS 27)</option>
+					<option value="webgpu">GPU vecchia (crash su iPhone)</option>
 					<option value="wasm">CPU (lenta)</option>
 				</select>
 			</label>
