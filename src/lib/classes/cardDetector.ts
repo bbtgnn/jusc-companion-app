@@ -7,10 +7,10 @@ const MODEL_CACHE = 'card-model';
 
 /**
  * Side of the square image read by the model, a multiple of 32. The model was
- * trained at 640, but 448 is half of the work and it reads as well, as long as
- * the card is at least 40% of the image
+ * trained at 640, but 320 is a quarter of the work and it reads as well, as long
+ * as the card is at least half of the image: see PileFinder
  */
-export const INPUT_SIZE = 448;
+const INPUT_SIZE = 320;
 
 const MIN_CONFIDENCE = 0.4;
 const MAX_OVERLAP = 0.5;
@@ -34,7 +34,17 @@ const RANKS = [
 const SUITS = ['C', 'D', 'H', 'S'];
 const CODES = RANKS.flatMap((rank) => SUITS.map((suit) => rank + suit));
 
-/** A card corner (rank + suit). Coordinates are in the model input */
+/** Part of the central square of the video. All values are from 0 to 1 */
+export interface Region {
+	x: number;
+	y: number;
+	size: number;
+}
+
+/**
+ * A card corner (rank + suit). Coordinates are in the central square of the
+ * video, from 0 to 1
+ */
 export interface Pip {
 	/** Rank + suit, e.g. "10H" */
 	code: string;
@@ -64,7 +74,7 @@ export type Backend = 'jspi' | 'webgpu' | 'wasm';
 
 export class CardDetector {
 	private context: CanvasRenderingContext2D;
-	// Reused by all readings: it's 2 MB, and phones are slow to free the old ones
+	// Reused by all readings: it's 1 MB, and phones are slow to free the old ones
 	private input = new Float32Array(3 * INPUT_SIZE * INPUT_SIZE);
 
 	private constructor(
@@ -122,9 +132,9 @@ export class CardDetector {
 		return detector;
 	}
 
-	/** Reads the central square of the video */
-	async detect(video: HTMLVideoElement): Promise<Detection> {
-		drawCentralSquare(this.context, video, INPUT_SIZE);
+	/** Reads a part of the central square of the video */
+	async detect(video: HTMLVideoElement, region: Region): Promise<Detection> {
+		drawCentralSquare(this.context, video, INPUT_SIZE, region);
 		const { data } = this.context.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE);
 
 		// From RGBA pixels to separate R, G and B planes
@@ -140,7 +150,15 @@ export class CardDetector {
 		const { values, dims } = await this.run();
 		const inferenceTime = performance.now() - start;
 
-		return { pips: decodePips(values, dims), inferenceTime };
+		const scale = region.size / INPUT_SIZE;
+		const pips = decodePips(values, dims).map((pip) => ({
+			...pip,
+			x: region.x + pip.x * scale,
+			y: region.y + pip.y * scale,
+			width: pip.width * scale,
+			height: pip.height * scale
+		}));
+		return { pips, inferenceTime };
 	}
 
 	release() {
@@ -172,20 +190,24 @@ function importRuntime(backend: Backend) {
 	}
 }
 
-/** Draws the central square of the video on a canvas with the given side */
+/**
+ * Draws the central square of the video, or a part of it, on a canvas with the
+ * given side
+ */
 export function drawCentralSquare(
 	context: CanvasRenderingContext2D,
 	video: HTMLVideoElement,
-	size: number
+	size: number,
+	region: Region = { x: 0, y: 0, size: 1 }
 ) {
 	const { videoWidth, videoHeight } = video;
 	const side = Math.min(videoWidth, videoHeight);
 	context.drawImage(
 		video,
-		(videoWidth - side) / 2,
-		(videoHeight - side) / 2,
-		side,
-		side,
+		(videoWidth - side) / 2 + region.x * side,
+		(videoHeight - side) / 2 + region.y * side,
+		region.size * side,
+		region.size * side,
 		0,
 		0,
 		size,
@@ -232,12 +254,9 @@ async function downloadModel(
 
 /**
  * The output has a column for each candidate: x, y, width, height, and then the
- * confidence for each card
+ * confidence for each card. Coordinates are in the model input
  */
-export function decodePips(
-	values: Float32Array,
-	dims: readonly number[]
-): Array<Pip> {
+function decodePips(values: Float32Array, dims: readonly number[]): Array<Pip> {
 	const [, rows, columns] = dims;
 	if (dims.length !== 3 || rows !== 4 + CODES.length) {
 		throw new Error(`Output del modello inatteso: ${dims.join('x')}`);
