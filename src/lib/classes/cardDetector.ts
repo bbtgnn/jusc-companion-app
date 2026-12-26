@@ -56,10 +56,20 @@ export interface Pip {
 	height: number;
 }
 
+/** Values are from 0 to 1, like the ones of Pip */
+export interface Area {
+	left: number;
+	top: number;
+	right: number;
+	bottom: number;
+}
+
 export interface Detection {
 	pips: Array<Pip>;
 	/** Milliseconds spent by the model */
 	inferenceTime: number;
+	/** Milliseconds spent by the whole reading */
+	totalTime: number;
 }
 
 /**
@@ -134,6 +144,7 @@ export class CardDetector {
 
 	/** Reads a part of the central square of the video */
 	async detect(video: HTMLVideoElement, region: Region): Promise<Detection> {
+		const totalStart = performance.now();
 		drawCentralSquare(this.context, video, INPUT_SIZE, region);
 		const { data } = this.context.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE);
 
@@ -158,7 +169,7 @@ export class CardDetector {
 			width: pip.width * scale,
 			height: pip.height * scale
 		}));
-		return { pips, inferenceTime };
+		return { pips, inferenceTime, totalTime: performance.now() - totalStart };
 	}
 
 	release() {
@@ -293,6 +304,16 @@ function decodePips(values: Float32Array, dims: readonly number[]): Array<Pip> {
 		}
 	}
 	return pips;
+}
+
+/** The smallest area that contains all the corners */
+export function getArea(pips: Array<Pip>): Area {
+	return {
+		left: Math.min(...pips.map((pip) => pip.x - pip.width / 2)),
+		top: Math.min(...pips.map((pip) => pip.y - pip.height / 2)),
+		right: Math.max(...pips.map((pip) => pip.x + pip.width / 2)),
+		bottom: Math.max(...pips.map((pip) => pip.y + pip.height / 2))
+	};
 }
 
 /** Shared area / total area */

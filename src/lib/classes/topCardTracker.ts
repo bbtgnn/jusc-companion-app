@@ -1,4 +1,4 @@
-import type { Pip } from './cardDetector';
+import { getArea, type Area, type Pip } from './cardDetector';
 
 /** How many readings in a row must agree */
 const STABLE_READINGS = 3;
@@ -10,7 +10,7 @@ const STABLE_READINGS = 3;
 const CLEAR_STABLE_READINGS = 2;
 const CLEAR_CONFIDENCE = 0.6;
 
-/** One is enough, if nothing is moving */
+/** One is enough, if the card isn't moving */
 const SURE_CONFIDENCE = 0.7;
 
 /** Milliseconds after which a card that is no longer visible is forgotten */
@@ -32,6 +32,7 @@ interface VisibleCard extends TopCard {
 	 * visible
 	 */
 	pairConfidence: number;
+	area: Area;
 }
 
 /**
@@ -54,7 +55,11 @@ export class TopCardTracker {
 	private readings: Array<VisibleCard> = [];
 
 	/** Returns the card only when it has just become the top one */
-	update(pips: Array<Pip>, now: number, isMoving: boolean): TopCard | null {
+	update(
+		pips: Array<Pip>,
+		now: number,
+		isMovingIn: (area: Area) => boolean
+	): TopCard | null {
 		for (const [code, time] of this.lastSeen) {
 			if (now - time <= FORGET_AFTER) continue;
 			this.lastSeen.delete(code);
@@ -84,7 +89,8 @@ export class TopCardTracker {
 
 		if (this.readings[0]?.code !== top.code) this.readings = [];
 		this.readings.push(top);
-		if (this.readings.length < this.countNeededReadings(isMoving)) return null;
+		if (this.readings.length < this.countNeededReadings(isMovingIn(top.area)))
+			return null;
 
 		const sum = this.readings.reduce((acc, r) => acc + r.confidence, 0);
 		this.current = {
@@ -149,7 +155,8 @@ function groupPips(pips: Array<Pip>): Array<VisibleCard> {
 	return [...groups].map(([code, group]) => ({
 		code,
 		confidence: Math.max(...group.map((pip) => pip.confidence)),
-		pairConfidence: getPairConfidence(group)
+		pairConfidence: getPairConfidence(group),
+		area: getArea(group)
 	}));
 }
 

@@ -21,8 +21,13 @@
 	const MAX_READING_GAP = 4000;
 
 	interface PlayedCard extends TopCard {
-		/** Milliseconds since the pile stopped moving, `null` if it hadn't yet */
-		delay: number | null;
+		/**
+		 * Milliseconds since the pile stopped moving. If it hadn't yet, it's an
+		 * estimate: the card was uncovered between the last reading without both its
+		 * corners and the first one with them
+		 */
+		delay: number;
+		isMoving: boolean;
 	}
 
 	//
@@ -176,42 +181,57 @@
 		const finder = new PileFinder();
 		const track = stream?.getVideoTracks()[0];
 		let readings = 0;
+		// Latest first
+		let history: Array<{ time: number; codes: Array<string> }> = [];
 		let previousTime = 0;
 		// Time without the pauses, when the page is hidden: otherwise the tracker
 		// would forget the pile
 		let trackerTime = 0;
 
-		while (!destroyed && !stopRequested && track?.readyState === 'live') {
-			// Paused by the browser while the page is hidden
-			const time = await new Promise(requestAnimationFrame);
-			if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) continue;
+		schedule.watch();
+		try {
+			while (!destroyed && !stopRequested && track?.readyState === 'live') {
+				// Paused by the browser while the page is hidden
+				const time = await new Promise(requestAnimationFrame);
+				if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) continue;
 
-			log?.update(readings);
-			const isDue = schedule.isReadingDue(time);
-			motion = schedule.motion;
-			if (!isDue) continue;
+				log?.update(readings);
+				motion = schedule.motion.average;
+				if (!schedule.isReadingDue(time)) continue;
 
-			const region = finder.getRegion(schedule.isMoving);
-			detection = await detector.detect(video, region);
-			readings++;
+				// They change while the model runs
+				const { motion: currentMotion, lastMotion } = schedule;
+				const { isMoving } = currentMotion;
+				const { region } = finder;
+				detection = await detector.detect(video, region);
+				readings++;
 
-			trackerTime += Math.min(time - previousTime, MAX_READING_GAP);
-			previousTime = time;
-			const card = tracker.update(
-				detection.pips,
-				trackerTime,
-				schedule.isMoving
-			);
-			schedule.update(tracker.isSettled);
-			finder.update(detection.pips, region, schedule.isMoving);
-			if (card) {
-				const delay = schedule.isMoving
-					? null
-					: performance.now() - schedule.lastMotion;
-				played = [{ ...card, delay }, ...played];
+				trackerTime += Math.min(time - previousTime, MAX_READING_GAP);
+				previousTime = time;
+				const card = tracker.update(detection.pips, trackerTime, (area) =>
+					currentMotion.isMovingIn(area)
+				);
+				schedule.update(tracker.isSettled);
+				finder.update(detection.pips, region, isMoving);
+
+				history = [{ time, codes: getUncovered(detection) }, ...history];
+				history.length = Math.min(history.length, 20);
+				if (card) {
+					const { code, confidence } = card;
+					const last = history.findIndex(({ codes }) => !codes.includes(code));
+					const start = !isMoving
+						? lastMotion
+						: last > 0
+						? (history[last].time + history[last - 1].time) / 2
+						: time;
+					const delay = performance.now() - start;
+					played = [{ code, confidence, delay, isMoving }, ...played];
+				}
+				current = tracker.current;
+				runs = log?.runs ?? [];
 			}
-			current = tracker.current;
-			runs = log?.runs ?? [];
+		} finally {
+			schedule.stop();
 		}
 	}
 
@@ -231,11 +251,15 @@
 		return `${Math.round(value * 100)}%`;
 	}
 
+	/** Cards with more than one visible corner: no hand is covering them */
+	function getUncovered({ pips }: Detection): Array<string> {
+		const codes = pips.map((pip) => pip.code);
+		return codes.filter((code, i) => codes.indexOf(code) !== i);
+	}
+
 	/** Half of the cards were read faster than this */
 	function getMedianDelay(cards: Array<PlayedCard>): number | null {
-		const delays = cards
-			.flatMap(({ delay }) => (delay === null ? [] : [delay]))
-			.sort((a, b) => a - b);
+		const delays = cards.map((card) => card.delay).sort((a, b) => a - b);
 		return delays[Math.floor(delays.length / 2)] ?? null;
 	}
 
@@ -369,6 +393,8 @@
 					<dd>{current ? formatPercent(current.confidence) : '—'}</dd>
 					<dt>Modello ({detector?.backend})</dt>
 					<dd>{Math.round(detection.inferenceTime)} ms</dd>
+					<dt>Lettura intera</dt>
+					<dd>{Math.round(detection.totalTime)} ms</dd>
 					<dt>Letture</dt>
 					<dd>{runs[0]?.readings ?? 0}</dd>
 					<dt>Durata</dt>
@@ -411,9 +437,7 @@
 								>
 								<td>{formatPercent(card.confidence)}</td>
 								<td>
-									{card.delay === null
-										? 'in movimento'
-										: `${Math.round(card.delay)} ms`}
+									{card.isMoving ? '~' : ''}{Math.round(card.delay)} ms
 								</td>
 							</tr>
 						{/each}
