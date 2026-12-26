@@ -1,20 +1,29 @@
-<script lang="ts">
-	import { createEventDispatcher } from 'svelte';
-
+<script lang="ts" context="module">
+	import { get, writable } from 'svelte/store';
 	import { Timer } from '$lib/classes/timer';
+
+	// The running timer: only one can run at a time
+	export const activeTimer = writable<Timer | null>(null);
+
+	export function stopActiveTimer() {
+		get(activeTimer)?.stop();
+		activeTimer.set(null);
+	}
+</script>
+
+<script lang="ts">
+	import { createEventDispatcher, onDestroy } from 'svelte';
+
 	import Button from './button.svelte';
 
 	//
 
 	export let duration: number;
-	export let increase = 1000;
 	export let cards: number;
-	export let disabled: boolean = false;
 
 	//
 
 	let currentTime = duration;
-	let locked = false;
 	let completed = false;
 
 	//
@@ -26,27 +35,39 @@
 
 	//
 
-	let timer = new Timer(
+	const timer = new Timer(
 		duration,
-		increase,
 		() => {
 			currentTime = duration;
 			completed = true;
-			disabled = true;
+			$activeTimer = null;
 			dispatch('end');
 		},
-		(count) => {
-			currentTime = duration - count;
+		(elapsed) => {
+			currentTime = duration - elapsed;
 		}
 	);
 
+	let locked = false;
+	$: locked = $activeTimer === timer;
+
+	let disabled = false;
+	$: disabled = completed || ($activeTimer !== null && $activeTimer !== timer);
+
 	function start() {
+		$activeTimer = timer;
 		timer.start();
 		dispatch('click');
 	}
 
+	onDestroy(() => {
+		if ($activeTimer === timer) stopActiveTimer();
+	});
+
+	//
+
 	function formatTime(millis: number): string {
-		const secs = millis / 1000;
+		const secs = Math.ceil(millis / 1000);
 		const minutes = Math.floor(secs / 60);
 		const minutesStr = minutes.toString().padStart(2, '0');
 		const seconds = secs % 60;
@@ -57,7 +78,7 @@
 
 <!--  -->
 
-<Button on:click={start} bind:disabled bind:locked lock disableOnLock>
+<Button on:click={start} {disabled} bind:locked lock disableOnLock>
 	<div class="p-3 flex flex-row flex-nowrap justify-between">
 		<p>
 			<strong>{formatTime(currentTime)}</strong> | <strong>{cards}</strong> carte

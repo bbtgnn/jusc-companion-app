@@ -24,6 +24,10 @@
 	let currentView = writable<string>(views[0].id);
 </script>
 
+<svelte:head>
+	<title>Jusc Companion App</title>
+</svelte:head>
+
 <!-- Navbar -->
 
 <div

@@ -1,55 +1,54 @@
+/**
+ * Countdown timer.
+ *
+ * The elapsed time is always read from the clock, never counted in ticks:
+ * browsers delay or pause intervals when the page is hidden or the phone is
+ * locked, so counting ticks would make the timer run late.
+ */
 export class Timer {
-	private count: number;
-	duration: number;
-	increase: number;
-	interval: NodeJS.Timer | null;
-	onEnd: Function;
-	onUpdate: Function;
+	private startedAt = 0;
+	private interval: ReturnType<typeof setInterval> | null = null;
 
+	/**
+	 * @param duration Milliseconds
+	 * @param onEnd Called once, only when the time runs out (not on `stop`)
+	 * @param onUpdate Called with the elapsed milliseconds
+	 * @param refresh How often the clock is checked, in milliseconds
+	 */
 	constructor(
-		duration: number,
-		increase = 1000,
-		onEnd = (count: number) => {},
-		onUpdate = (count: number) => {}
-	) {
-		if (duration < increase)
-			throw new Error('Duration must be bigger than Increase!');
-		this.count = 0;
-		this.duration = duration;
-		this.interval = null;
-		this.increase = increase;
-		this.onEnd = onEnd;
-		this.onUpdate = onUpdate;
-	}
+		private duration: number,
+		private onEnd: () => void,
+		private onUpdate: (elapsed: number) => void,
+		private refresh = 200
+	) {}
 
 	start() {
-		this.interval = setInterval(() => {
-			this.count += this.increase;
-			if (this.count >= this.duration) {
-				this.endTimer();
-			}
-			console.log(this.count);
-			this.onUpdate(this.count);
-		}, this.increase);
+		this.clear();
+		this.startedAt = Date.now();
+		this.onUpdate(0);
+		this.interval = setInterval(() => this.tick(), this.refresh);
 	}
 
-	endTimer() {
-		if (this.interval) {
-			clearInterval(this.interval);
-			this.onEnd(this.count);
-			this.count = 0;
+	/** Interrupts the timer and resets it, without calling `onEnd` */
+	stop() {
+		this.clear();
+		this.onUpdate(0);
+	}
+
+	private tick() {
+		const elapsed = Date.now() - this.startedAt;
+		if (elapsed < this.duration) {
+			this.onUpdate(elapsed);
+		} else {
+			this.clear();
+			this.onEnd();
 		}
 	}
 
-	get elapsedTime() {
-		return this.count;
-	}
-
-	get remainingTime() {
-		return this.duration - this.count;
-	}
-
-	get completed() {
-		return this.duration == this.count;
+	private clear() {
+		if (this.interval !== null) {
+			clearInterval(this.interval);
+			this.interval = null;
+		}
 	}
 }

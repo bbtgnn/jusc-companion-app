@@ -1,7 +1,8 @@
 import adapter from '@sveltejs/adapter-static';
 import preprocess from 'svelte-preprocess';
 
-const prod = process.env.NODE_ENV === 'production';
+// `vite build` and `vite preview` must use the same base path
+const dev = process.argv.includes('dev');
 
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
@@ -24,7 +25,7 @@ const config = {
 		}),
 
 		paths: {
-			base: prod ? '/jusc-companion-app' : ''
+			base: dev ? '' : '/jusc-companion-app'
 		},
 
 		prerender: {
