@@ -4,6 +4,13 @@
 @tailwind utilities;
 
 @layer base {
+	/* No zoom on double tap: buttons are tapped quickly. Pinching still zooms.
+	   It's on everything because disabled buttons let taps through, and Safari
+	   doesn't pass it down into scrolling areas */
+	* {
+		touch-action: manipulation;
+	}
+
 	body {
 		@apply bg-pop-cream text-black;
 	}
