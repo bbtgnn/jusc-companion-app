@@ -20,11 +20,26 @@
 	let howls: Array<Howl> = [];
 
 	onMount(() => {
-		howls = srcSet.map((src) => new Howl({ src, preload: true, html5: true }));
+		howls = srcSet.map(
+			(src) =>
+				new Howl({
+					src,
+					preload: true,
+					html5: true,
+					onplay: () => dispatch('play'),
+					onend: onSilence,
+					onstop: onSilence
+				})
+		);
 		return () => howls.forEach((howl) => howl.unload());
 	});
 
 	//
+
+	// When a sound is stopped by the next one, it's not silent yet
+	function onSilence() {
+		if (!howls.some((howl) => howl.playing())) dispatch('silence');
+	}
 
 	function stopCurrent() {
 		howls[index - 1]?.stop();
@@ -43,13 +58,17 @@
 
 	//
 
-	const dispatch = createEventDispatcher();
+	const dispatch = createEventDispatcher<{
+		click: null;
+		play: null;
+		silence: null;
+	}>();
 
 	function click() {
 		stopCurrent();
 		howls[index].play();
 		index++;
-		dispatch('click', {});
+		dispatch('click');
 	}
 </script>
 

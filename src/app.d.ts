@@ -9,9 +9,12 @@ declare namespace App {
 	// interface Session {}
 }
 
-// Screen Wake Lock API: missing from the DOM types of TypeScript 4.7
+// Missing from the DOM types of TypeScript 4.7
 interface Navigator {
+	// Screen Wake Lock API
 	readonly wakeLock?: {
 		request(type: 'screen'): Promise<{ release(): Promise<void> }>;
 	};
+	// Audio Session API: only in Safari
+	readonly audioSession?: { type: string };
 }
