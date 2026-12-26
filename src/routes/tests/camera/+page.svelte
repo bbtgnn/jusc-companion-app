@@ -46,6 +46,7 @@
 	let current: TopCard | null = null;
 	/** Latest first */
 	let played: Array<PlayedCard> = [];
+	$: medianDelay = getMedianDelay(played);
 
 	//
 
@@ -220,6 +221,14 @@
 		return `${Math.round(value * 100)}%`;
 	}
 
+	/** Half of the cards were read faster than this */
+	function getMedianDelay(cards: Array<PlayedCard>): number | null {
+		const delays = cards
+			.flatMap(({ delay }) => (delay === null ? [] : [delay]))
+			.sort((a, b) => a - b);
+		return delays[Math.floor(delays.length / 2)] ?? null;
+	}
+
 	const BUILDS: Record<Backend, string> = {
 		jspi: 'GPU nuova',
 		webgpu: 'GPU vecchia',
@@ -267,15 +276,15 @@
 		>
 			<!-- Guide for the pile -->
 			<rect
-				x="80"
-				y="80"
-				width={INPUT_SIZE - 160}
-				height={INPUT_SIZE - 160}
-				rx="16"
+				x={INPUT_SIZE / 8}
+				y={INPUT_SIZE / 8}
+				width={INPUT_SIZE * 0.75}
+				height={INPUT_SIZE * 0.75}
+				rx="11"
 				fill="none"
 				stroke="white"
-				stroke-width="3"
-				stroke-dasharray="16 12"
+				stroke-width="2"
+				stroke-dasharray="11 8"
 			/>
 			{#if status === 'running' && detection}
 				{#each detection.pips as pip}
@@ -286,13 +295,13 @@
 							width={pip.width}
 							height={pip.height}
 							fill="none"
-							stroke-width="4"
+							stroke-width="3"
 						/>
 						<text
 							x={pip.x}
-							y={pip.y - pip.height / 2 - 8}
+							y={pip.y - pip.height / 2 - 6}
 							text-anchor="middle"
-							font-size="22"
+							font-size="16"
 							font-weight="700"
 							>{formatCard(pip.code)} {formatPercent(pip.confidence)}</text
 						>
@@ -369,6 +378,9 @@
 						>Azzera</button
 					>
 				</div>
+				{#if medianDelay !== null}
+					<p>Ritardo mediano: {Math.round(medianDelay)} ms</p>
+				{/if}
 				<table class="w-full text-right tabular-nums">
 					<thead>
 						<tr>

@@ -6,7 +6,7 @@ const CHECK_INTERVAL = 60;
 /** Milliseconds between two readings */
 const READING_INTERVAL = {
 	/** The pile has just changed */
-	active: 150,
+	active: 80,
 	/** A hand is probably in the way */
 	moving: 1000,
 	/** The top card is known. It must be shorter than FORGET_AFTER (tracker) */
@@ -15,7 +15,7 @@ const READING_INTERVAL = {
 
 // Readings of a still pile, after which it's left alone
 const MIN_STILL_READINGS = 3;
-const MAX_STILL_READINGS = 8;
+const MAX_STILL_READINGS = 15;
 
 /** Average difference between two images (0-255), above which it's movement */
 const MOTION_THRESHOLD = 3;

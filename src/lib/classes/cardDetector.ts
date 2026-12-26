@@ -5,8 +5,12 @@ const MODEL_URL =
 	'https://huggingface.co/sroot/lgd-cards-gen3/resolve/b2e9e89cc0138a70fc3ac5661922f99b4e3ae135/model.onnx';
 const MODEL_CACHE = 'card-model';
 
-/** Side of the square image read by the model */
-export const INPUT_SIZE = 640;
+/**
+ * Side of the square image read by the model, a multiple of 32. The model was
+ * trained at 640, but 448 is half of the work and it reads as well, as long as
+ * the card is at least 40% of the image
+ */
+export const INPUT_SIZE = 448;
 
 const MIN_CONFIDENCE = 0.4;
 const MAX_OVERLAP = 0.5;
@@ -30,7 +34,7 @@ const RANKS = [
 const SUITS = ['C', 'D', 'H', 'S'];
 const CODES = RANKS.flatMap((rank) => SUITS.map((suit) => rank + suit));
 
-/** A card corner (rank + suit). Coordinates are in the 640x640 input */
+/** A card corner (rank + suit). Coordinates are in the model input */
 export interface Pip {
 	/** Rank + suit, e.g. "10H" */
 	code: string;
@@ -60,7 +64,7 @@ export type Backend = 'jspi' | 'webgpu' | 'wasm';
 
 export class CardDetector {
 	private context: CanvasRenderingContext2D;
-	// Reused by all readings: it's 5 MB, and phones are slow to free the old ones
+	// Reused by all readings: it's 2 MB, and phones are slow to free the old ones
 	private input = new Float32Array(3 * INPUT_SIZE * INPUT_SIZE);
 
 	private constructor(
@@ -104,7 +108,13 @@ export class CardDetector {
 		ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ort.env.versions.web}/dist/`;
 
 		const session = await ort.InferenceSession.create(model, {
-			executionProviders: [backend === 'wasm' ? 'wasm' : 'webgpu']
+			executionProviders: [backend === 'wasm' ? 'wasm' : 'webgpu'],
+			// With fixed sizes many steps are computed only once, here
+			freeDimensionOverrides: {
+				batch: 1,
+				height: INPUT_SIZE,
+				width: INPUT_SIZE
+			}
 		});
 		const detector = new CardDetector(ort, session, backend);
 		// The first run is much slower, and it may fail on some GPUs
