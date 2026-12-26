@@ -17,4 +17,6 @@ interface Navigator {
 	};
 	// Audio Session API: only in Safari
 	readonly audioSession?: { type: string };
+	// WebGPU: only used to know if it's available
+	readonly gpu?: object;
 }
