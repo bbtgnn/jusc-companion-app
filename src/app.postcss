@@ -2,3 +2,14 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer components {
+	/* The only way to use Lilita One: it must never appear in lowercase.
+	   It has a single weight, so fake bold/italic are turned off. */
+	.display {
+		font-family: 'Lilita One', theme('fontFamily.sans');
+		font-weight: 400;
+		font-synthesis: none;
+		text-transform: uppercase;
+	}
+}
