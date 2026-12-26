@@ -3,6 +3,12 @@ import type { Pip } from './cardDetector';
 /** How many readings in a row must agree */
 const STABLE_READINGS = 3;
 
+/** The same, when both opposite corners are clear: they already agree */
+const CLEAR_STABLE_READINGS = 2;
+
+/** Lowest confidence of a clear corner */
+const CLEAR_CONFIDENCE = 0.6;
+
 /** Milliseconds after which a card that is no longer visible is forgotten */
 const FORGET_AFTER = 10_000;
 
@@ -19,6 +25,8 @@ export interface TopCard {
 interface VisibleCard extends TopCard {
 	/** Both opposite corners are visible */
 	paired: boolean;
+	/** Both opposite corners are visible, with a high confidence */
+	clear: boolean;
 }
 
 /**
@@ -36,7 +44,7 @@ export class TopCardTracker {
 	isSettled = false;
 
 	private lastSeen = new Map<string, number>();
-	private readings: Array<TopCard> = [];
+	private readings: Array<VisibleCard> = [];
 
 	/** Returns the card only when it has just become the top one */
 	update(pips: Array<Pip>, now: number): TopCard | null {
@@ -67,7 +75,10 @@ export class TopCardTracker {
 
 		if (this.readings[0]?.code !== top.code) this.readings = [];
 		this.readings.push(top);
-		if (this.readings.length < STABLE_READINGS) return null;
+		const needed = this.readings.every((reading) => reading.clear)
+			? CLEAR_STABLE_READINGS
+			: STABLE_READINGS;
+		if (this.readings.length < needed) return null;
 
 		const sum = this.readings.reduce((acc, r) => acc + r.confidence, 0);
 		this.current = {
@@ -108,10 +119,15 @@ function groupPips(pips: Array<Pip>): Array<VisibleCard> {
 	return [...groups].map(([code, group]) => ({
 		code,
 		confidence: Math.max(...group.map((pip) => pip.confidence)),
-		paired: group.some((a, i) =>
-			group.slice(i + 1).some((b) => areOpposite(a, b))
+		paired: hasOppositeCorners(group),
+		clear: hasOppositeCorners(
+			group.filter((pip) => pip.confidence >= CLEAR_CONFIDENCE)
 		)
 	}));
+}
+
+function hasOppositeCorners(pips: Array<Pip>): boolean {
+	return pips.some((a, i) => pips.slice(i + 1).some((b) => areOpposite(a, b)));
 }
 
 function areOpposite(a: Pip, b: Pip): boolean {
