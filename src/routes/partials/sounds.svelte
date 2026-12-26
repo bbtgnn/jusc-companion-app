@@ -1,8 +1,13 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import Button from '$lib/ui/button.svelte';
 	import { assets } from '$app/paths';
 
-	import LoopButton, { howls, stopHowl } from '$lib/ui/loopButton.svelte';
+	import LoopButton, {
+		howls,
+		stopHowl,
+		fadeHowl
+	} from '$lib/ui/loopButton.svelte';
 	import SequenceButton from '$lib/ui/sequenceButton.svelte';
 
 	//
@@ -58,7 +63,37 @@
 		stopMamacita();
 		// Starting papi again also starts the count again
 		numbers.reset();
+		raisePapi(0);
 	}
+
+	// Papi gets quieter while a number is playing, so that it's heard well
+
+	const LOW_VOLUME = 0.3;
+	const LOWER_DURATION = 80;
+	const RAISE_DURATION = 600;
+	// Keeps papi low between numbers, when they are counted quickly
+	const RAISE_DELAY = 400;
+
+	let raiseTimeout: ReturnType<typeof setTimeout>;
+
+	function lowerPapi() {
+		clearTimeout(raiseTimeout);
+		fadeHowl($howls[tracks.papi.id], LOW_VOLUME, LOWER_DURATION);
+	}
+
+	function raisePapi(delay = RAISE_DELAY) {
+		clearTimeout(raiseTimeout);
+		raiseTimeout = setTimeout(
+			() => fadeHowl($howls[tracks.papi.id], 1, RAISE_DURATION),
+			delay
+		);
+	}
+
+	onMount(() => {
+		// On iPhone, Web Audio would be muted by the silent switch
+		if (navigator.audioSession) navigator.audioSession.type = 'playback';
+		return () => clearTimeout(raiseTimeout);
+	});
 
 	//
 </script>
@@ -71,6 +106,7 @@
 		color="pink"
 		name="papi"
 		src={tracks.papi.src}
+		html5={false}
 		on:click={startPapi}
 		grow>Papi</LoopButton
 	>
@@ -80,6 +116,8 @@
 		color="yellow"
 		disabled={!isPapiPlaying}
 		srcSet={numbersSrc}
+		on:play={lowerPapi}
+		on:silence={() => raisePapi()}
 		grow
 		let:index
 	>

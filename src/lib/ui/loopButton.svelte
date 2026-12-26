@@ -18,6 +18,19 @@
 		howl.base.stop();
 		howl.copy.stop();
 	}
+
+	/** On iPhone it only works for sounds with `html5={false}` */
+	export function fadeHowl(
+		record: HowlRecord | undefined,
+		volume: number,
+		duration: number
+	) {
+		if (!record) return;
+		for (const howl of [record.base, record.copy]) {
+			const current = howl.volume();
+			if (current !== volume) howl.fade(current, volume, duration);
+		}
+	}
 </script>
 
 <script lang="ts">
@@ -32,6 +45,11 @@
 
 	export let src: HowlSrc;
 	export let loop = false;
+	/**
+	 * `true` streams the file. `false` loads it all in memory and plays it with
+	 * Web Audio: needed to fade it, because iPhones ignore the volume of streams
+	 */
+	export let html5 = true;
 
 	export let grow = false;
 	export let color: ButtonColor = 'white';
@@ -79,7 +97,7 @@
 		return new Howl({
 			src,
 			preload: true,
-			html5: true,
+			html5,
 			loop,
 			onstop: updateIsPlaying,
 			onend: updateIsPlaying,
