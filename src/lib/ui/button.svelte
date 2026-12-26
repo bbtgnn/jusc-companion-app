@@ -1,3 +1,13 @@
+<script lang="ts" context="module">
+	export type ButtonColor =
+		| 'white'
+		| 'yellow'
+		| 'pink'
+		| 'blue'
+		| 'orange'
+		| 'red';
+</script>
+
 <script lang="ts">
 	import { createEventDispatcher } from 'svelte';
 
@@ -7,6 +17,7 @@
 
 	export let grow = false;
 	export let disabled = false;
+	export let color: ButtonColor = 'white';
 
 	export let lock = false;
 	export let release = false;
@@ -56,7 +67,7 @@
 	class:locked={isDown}
 	class:grow
 	class:basis-1={grow}
-	class="display text-[clamp(1.125rem,5.6vw,1.5rem)] relative shrink-0"
+	class="{color} display text-[clamp(1.125rem,5.6vw,1.5rem)] relative shrink-0"
 >
 	<slot />
 </button>
@@ -73,6 +84,22 @@
 		transform: translate(8px, -8px);
 	}
 
+	button.yellow {
+		background-color: theme('colors.pop.yellow');
+	}
+	button.pink {
+		background-color: theme('colors.pop.pink');
+	}
+	button.blue {
+		background-color: theme('colors.pop.blue');
+	}
+	button.orange {
+		background-color: theme('colors.pop.orange');
+	}
+	button.red {
+		background-color: theme('colors.pop.red');
+	}
+
 	button:disabled {
 		pointer-events: none;
 
@@ -85,7 +112,10 @@
 
 	button:active,
 	button.locked {
-		background-color: lightgreen;
+		/* A locked button may also be disabled, but it's on: it must stand out */
+		color: #000;
+		border-color: #000;
+		background-color: theme('colors.pop.green');
 		box-shadow: -4px 4px 0 0 #000;
 		transform: translate(4px, -4px);
 	}

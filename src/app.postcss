@@ -3,6 +3,12 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+	body {
+		@apply bg-pop-cream text-black;
+	}
+}
+
 @layer components {
 	/* The only way to use Lilita One: it must never appear in lowercase.
 	   It has a single weight, so fake bold/italic are turned off. */

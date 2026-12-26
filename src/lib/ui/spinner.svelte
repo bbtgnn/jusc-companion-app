@@ -5,7 +5,7 @@
 		unit: string;
 		duration: string;
 	};
-	export let color: SpinnerTypes['color'] = '#FF3E00';
+	export let color: SpinnerTypes['color'] = '#000';
 	export let unit: SpinnerTypes['unit'] = 'px';
 	export let duration: SpinnerTypes['duration'] = '1s';
 	export let size: SpinnerTypes['size'] = '60';
