@@ -48,8 +48,15 @@ export interface Detection {
 	inferenceTime: number;
 }
 
-/** Two different builds of the runtime: `wasm` is slower but it never uses the GPU */
-export type Backend = 'webgpu' | 'wasm';
+/**
+ * Builds of the runtime:
+ * - `jspi` uses the GPU. It needs a recent browser: on iPhone, iOS 27
+ * - `webgpu` uses the GPU too, but on iPhone the page crashes after some seconds.
+ *   Probably because of Asyncify: Safari needs GBs of memory to compile its code
+ *   https://github.com/microsoft/onnxruntime/pull/33563
+ * - `wasm` never uses the GPU: it works everywhere, but it's much slower
+ */
+export type Backend = 'jspi' | 'webgpu' | 'wasm';
 
 export class CardDetector {
 	private context: CanvasRenderingContext2D;
@@ -69,7 +76,8 @@ export class CardDetector {
 	}
 
 	/**
-	 * Browser only. If `webgpu` isn't available or it fails, `wasm` is used.
+	 * Browser only. If the preferred build isn't available or it fails, `wasm` is
+	 * used: never `webgpu`, because it may crash.
 	 * `onProgress` gets the downloaded fraction, from 0 to 1
 	 */
 	static async load(
@@ -78,28 +86,25 @@ export class CardDetector {
 	): Promise<CardDetector> {
 		const model = await downloadModel(onProgress);
 
-		if (preferred === 'webgpu' && navigator.gpu) {
+		if (preferred !== 'wasm') {
 			try {
-				return await CardDetector.create('webgpu', model);
+				return await CardDetector.create(preferred, model);
 			} catch (e) {
-				console.warn('Card model failed on webgpu', e);
+				console.warn(`Card model failed on ${preferred}`, e);
 			}
 		}
 		return CardDetector.create('wasm', model);
 	}
 
 	private static async create(backend: Backend, model: Uint8Array) {
-		const ort =
-			backend === 'webgpu'
-				? await import('onnxruntime-web/webgpu')
-				: await import('onnxruntime-web/wasm');
+		const ort = await importRuntime(backend);
 
 		// The runtime is too big to be committed with the build. It must be the
 		// same version as the package
 		ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ort.env.versions.web}/dist/`;
 
 		const session = await ort.InferenceSession.create(model, {
-			executionProviders: [backend]
+			executionProviders: [backend === 'wasm' ? 'wasm' : 'webgpu']
 		});
 		const detector = new CardDetector(ort, session, backend);
 		// The first run is much slower, and it may fail on some GPUs
@@ -143,6 +148,17 @@ export class CardDetector {
 		const results = await session.run({ [session.inputNames[0]]: tensor });
 		const output = results[session.outputNames[0]];
 		return { values: output.data as Float32Array, dims: output.dims };
+	}
+}
+
+function importRuntime(backend: Backend) {
+	switch (backend) {
+		case 'jspi':
+			return import('onnxruntime-web/jspi');
+		case 'webgpu':
+			return import('onnxruntime-web/webgpu');
+		case 'wasm':
+			return import('onnxruntime-web/wasm');
 	}
 }
 
