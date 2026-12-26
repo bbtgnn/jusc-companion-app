@@ -44,17 +44,17 @@ export interface Pip {
 
 export interface Detection {
 	pips: Array<Pip>;
-	/** How much the image changed since the previous one (0-255) */
-	motion: number;
 	/** Milliseconds spent by the model */
 	inferenceTime: number;
 }
 
+/** Two different builds of the runtime: `wasm` is slower but it never uses the GPU */
 export type Backend = 'webgpu' | 'wasm';
 
 export class CardDetector {
 	private context: CanvasRenderingContext2D;
-	private previousSample: Uint8Array | null = null;
+	// Reused by all readings: it's 5 MB, and phones are slow to free the old ones
+	private input = new Float32Array(3 * INPUT_SIZE * INPUT_SIZE);
 
 	private constructor(
 		private ort: typeof import('onnxruntime-web'),
@@ -68,58 +68,53 @@ export class CardDetector {
 		this.context = context;
 	}
 
-	/** Browser only. `onProgress` gets the downloaded fraction, from 0 to 1 */
-	static async load(onProgress: (fraction: number) => void) {
-		const [ort, model] = await Promise.all([
-			import('onnxruntime-web/webgpu'),
-			downloadModel(onProgress)
-		]);
+	/**
+	 * Browser only. If `webgpu` isn't available or it fails, `wasm` is used.
+	 * `onProgress` gets the downloaded fraction, from 0 to 1
+	 */
+	static async load(
+		preferred: Backend,
+		onProgress: (fraction: number) => void
+	): Promise<CardDetector> {
+		const model = await downloadModel(onProgress);
+
+		if (preferred === 'webgpu' && navigator.gpu) {
+			try {
+				return await CardDetector.create('webgpu', model);
+			} catch (e) {
+				console.warn('Card model failed on webgpu', e);
+			}
+		}
+		return CardDetector.create('wasm', model);
+	}
+
+	private static async create(backend: Backend, model: Uint8Array) {
+		const ort =
+			backend === 'webgpu'
+				? await import('onnxruntime-web/webgpu')
+				: await import('onnxruntime-web/wasm');
 
 		// The runtime is too big to be committed with the build. It must be the
 		// same version as the package
 		ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ort.env.versions.web}/dist/`;
 
-		const backends: Array<Backend> = navigator.gpu
-			? ['webgpu', 'wasm']
-			: ['wasm'];
-		let error: unknown;
-		for (const backend of backends) {
-			try {
-				const session = await ort.InferenceSession.create(model, {
-					executionProviders: [backend]
-				});
-				const detector = new CardDetector(ort, session, backend);
-				// The first run is much slower, and it may fail on some GPUs
-				await detector.run(new Float32Array(3 * INPUT_SIZE * INPUT_SIZE));
-				return detector;
-			} catch (e) {
-				console.warn(`Card model failed on ${backend}`, e);
-				error = e;
-			}
-		}
-		throw error;
+		const session = await ort.InferenceSession.create(model, {
+			executionProviders: [backend]
+		});
+		const detector = new CardDetector(ort, session, backend);
+		// The first run is much slower, and it may fail on some GPUs
+		await detector.run();
+		return detector;
 	}
 
 	/** Reads the central square of the video */
 	async detect(video: HTMLVideoElement): Promise<Detection> {
-		const side = Math.min(video.videoWidth, video.videoHeight);
-		this.context.drawImage(
-			video,
-			(video.videoWidth - side) / 2,
-			(video.videoHeight - side) / 2,
-			side,
-			side,
-			0,
-			0,
-			INPUT_SIZE,
-			INPUT_SIZE
-		);
+		drawCentralSquare(this.context, video, INPUT_SIZE);
 		const { data } = this.context.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE);
-		const motion = this.measureMotion(data);
 
 		// From RGBA pixels to separate R, G and B planes
 		const area = INPUT_SIZE * INPUT_SIZE;
-		const input = new Float32Array(3 * area);
+		const { input } = this;
 		for (let i = 0; i < area; i++) {
 			input[i] = data[i * 4] / 255;
 			input[i + area] = data[i * 4 + 1] / 255;
@@ -127,47 +122,49 @@ export class CardDetector {
 		}
 
 		const start = performance.now();
-		const { values, dims } = await this.run(input);
+		const { values, dims } = await this.run();
 		const inferenceTime = performance.now() - start;
 
-		return { pips: decodePips(values, dims), motion, inferenceTime };
+		return { pips: decodePips(values, dims), inferenceTime };
 	}
 
 	release() {
 		return this.session.release();
 	}
 
-	private async run(input: Float32Array) {
-		const tensor = new this.ort.Tensor('float32', input, [
+	private async run() {
+		const { session } = this;
+		const tensor = new this.ort.Tensor('float32', this.input, [
 			1,
 			3,
 			INPUT_SIZE,
 			INPUT_SIZE
 		]);
-		const results = await this.session.run({
-			[this.session.inputNames[0]]: tensor
-		});
-		const output = results[this.session.outputNames[0]];
+		const results = await session.run({ [session.inputNames[0]]: tensor });
+		const output = results[session.outputNames[0]];
 		return { values: output.data as Float32Array, dims: output.dims };
 	}
+}
 
-	/** Compares the green channel on a coarse grid */
-	private measureMotion(data: Uint8ClampedArray): number {
-		const step = 20;
-		const side = INPUT_SIZE / step;
-		const sample = new Uint8Array(side * side);
-		let difference = 0;
-		for (let i = 0; i < sample.length; i++) {
-			const x = (i % side) * step + step / 2;
-			const y = Math.floor(i / side) * step + step / 2;
-			sample[i] = data[(y * INPUT_SIZE + x) * 4 + 1];
-			if (this.previousSample) {
-				difference += Math.abs(sample[i] - this.previousSample[i]);
-			}
-		}
-		this.previousSample = sample;
-		return difference / sample.length;
-	}
+/** Draws the central square of the video on a canvas with the given side */
+export function drawCentralSquare(
+	context: CanvasRenderingContext2D,
+	video: HTMLVideoElement,
+	size: number
+) {
+	const { videoWidth, videoHeight } = video;
+	const side = Math.min(videoWidth, videoHeight);
+	context.drawImage(
+		video,
+		(videoWidth - side) / 2,
+		(videoHeight - side) / 2,
+		side,
+		side,
+		0,
+		0,
+		size,
+		size
+	);
 }
 
 /** Kept in the browser cache: it's 38 MB */

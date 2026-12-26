@@ -32,6 +32,9 @@ interface VisibleCard extends TopCard {
 export class TopCardTracker {
 	current: TopCard | null = null;
 
+	/** The last reading had no doubts: more readings wouldn't change the result */
+	isSettled = false;
+
 	private lastSeen = new Map<string, number>();
 	private readings: Array<TopCard> = [];
 
@@ -50,11 +53,15 @@ export class TopCardTracker {
 			.forEach((card) => this.lastSeen.set(card.code, now));
 
 		const top = this.chooseTop(visible);
+		this.isSettled = visible.length === 0;
 
 		if (!top || top.code === this.current?.code) {
 			this.readings = [];
 			// These cards are under the current one: they aren't new anymore
-			if (top) visible.forEach((card) => this.lastSeen.set(card.code, now));
+			if (top) {
+				visible.forEach((card) => this.lastSeen.set(card.code, now));
+				this.isSettled = true;
+			}
 			return null;
 		}
 
@@ -68,6 +75,7 @@ export class TopCardTracker {
 			confidence: sum / this.readings.length
 		};
 		this.readings = [];
+		this.isSettled = true;
 		visible.forEach((card) => this.lastSeen.set(card.code, now));
 		return this.current;
 	}

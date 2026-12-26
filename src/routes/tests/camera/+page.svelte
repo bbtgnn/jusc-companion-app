@@ -1,18 +1,21 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 
 	import Button from '$lib/ui/button.svelte';
 	import {
 		CardDetector,
 		INPUT_SIZE,
+		type Backend,
 		type Detection
 	} from '$lib/classes/cardDetector';
+	import { ReadingSchedule } from '$lib/classes/readingSchedule';
+	import { TestLog, type TestRun } from '$lib/classes/testLog';
 	import { TopCardTracker, type TopCard } from '$lib/classes/topCardTracker';
 
 	//
 
-	/** Below this the image is considered still (see `Detection.motion`) */
-	const STILL_MOTION = 4;
+	/** Longest time between two readings, in milliseconds, for the tracker */
+	const MAX_READING_GAP = 4000;
 
 	interface PlayedCard extends TopCard {
 		/** Milliseconds since the pile stopped moving, `null` if it hadn't yet */
@@ -30,34 +33,68 @@
 	let detector: CardDetector | null = null;
 	let wakeLock: { release(): Promise<void> } | undefined;
 	let destroyed = false;
+	let stopRequested = false;
+
+	// In the address, so that it's kept when the browser reloads the page
+	let preferred: Backend = 'webgpu';
+
+	let log: TestLog | undefined;
+	let runs: Array<TestRun> = [];
 
 	let detection: Detection | null = null;
-	/** Milliseconds between two readings */
-	let frameTime = 0;
+	let motion = 0;
 	let current: TopCard | null = null;
 	/** Latest first */
 	let played: Array<PlayedCard> = [];
 
 	//
 
+	onMount(() => {
+		const { searchParams } = new URL(location.href);
+		if (searchParams.get('build') === 'wasm') preferred = 'wasm';
+		log = new TestLog();
+		runs = log.runs;
+
+		document.addEventListener('visibilitychange', updateVisibility);
+		return () =>
+			document.removeEventListener('visibilitychange', updateVisibility);
+	});
+
+	/** The page is reloaded, to start the other build with the memory free */
+	function changeBuild(event: Event) {
+		const { value } = event.currentTarget as HTMLSelectElement;
+		location.search = `?build=${value}`;
+	}
+
 	async function start() {
 		status = 'loading';
 		error = '';
+		stopRequested = false;
+		let isLogged = false;
 		try {
 			// The camera goes first: it needs the permission of the user
 			stream = await openCamera();
 			video.srcObject = stream;
 			await video.play();
-			detector ??= await CardDetector.load((value) => (progress = value));
-			if (destroyed) return stop();
+			log?.start(detector?.backend ?? preferred);
+			isLogged = true;
+			detector ??= await CardDetector.load(
+				preferred,
+				(value) => (progress = value)
+			);
+			log?.ready(detector.backend);
 
-			status = 'running';
-			keepScreenOn();
-			await readCards(detector);
+			if (!destroyed) {
+				status = 'running';
+				keepScreenOn();
+				await readCards(detector);
+			}
 		} catch (e) {
 			console.error(e);
 			error = describeError(e);
 		}
+		if (isLogged) log?.end(destroyed ? 'left' : 'stopped');
+		runs = log?.runs ?? [];
 		stop();
 	}
 
@@ -78,6 +115,18 @@
 		// While running, the reading loop ends by itself and then stops everything
 		if (status === 'idle') stop();
 	});
+
+	// If the browser kills the page while it's hidden, it isn't a crash
+	function updateVisibility() {
+		if (status === 'idle') return;
+		log?.end(document.hidden ? 'left' : 'crash');
+		// The browser turns the lock off when the page is hidden
+		if (!document.hidden && status === 'running') keepScreenOn();
+	}
+
+	function leave() {
+		if (status !== 'idle') log?.end('left');
+	}
 
 	//
 
@@ -118,30 +167,39 @@
 
 	async function readCards(detector: CardDetector) {
 		const tracker = new TopCardTracker();
+		const schedule = new ReadingSchedule(video);
 		const track = stream?.getVideoTracks()[0];
+		let readings = 0;
 		let previousTime = 0;
-		let lastMotion = performance.now();
-		let isMoving = false;
+		// Time without the pauses, when the page is hidden: otherwise the tracker
+		// would forget the pile
+		let trackerTime = 0;
 
-		while (!destroyed && track?.readyState === 'live') {
+		while (!destroyed && !stopRequested && track?.readyState === 'live') {
 			// Paused by the browser while the page is hidden
 			const time = await new Promise(requestAnimationFrame);
 			if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) continue;
 
+			log?.update(readings);
+			const isDue = schedule.isReadingDue(time);
+			motion = schedule.motion;
+			if (!isDue) continue;
+
 			detection = await detector.detect(video);
-			frameTime = previousTime ? time - previousTime : 0;
+			readings++;
+
+			trackerTime += Math.min(time - previousTime, MAX_READING_GAP);
 			previousTime = time;
-
-			isMoving = detection.motion > STILL_MOTION;
-			if (isMoving) lastMotion = time;
-
-			const now = performance.now();
-			const card = tracker.update(detection.pips, now);
+			const card = tracker.update(detection.pips, trackerTime);
+			schedule.update(tracker.isSettled);
 			if (card) {
-				const delay = isMoving ? null : now - lastMotion;
+				const delay = schedule.isMoving
+					? null
+					: performance.now() - schedule.lastMotion;
 				played = [{ ...card, delay }, ...played];
 			}
 			current = tracker.current;
+			runs = log?.runs ?? [];
 		}
 	}
 
@@ -160,11 +218,28 @@
 	function formatPercent(value: number): string {
 		return `${Math.round(value * 100)}%`;
 	}
+
+	const BUILDS: Record<Backend, string> = { webgpu: 'GPU', wasm: 'CPU' };
+
+	const ENDS: Record<TestRun['end'], string> = {
+		crash: '💥 Crash',
+		stopped: 'Fermata',
+		left: 'Pagina chiusa'
+	};
+
+	function formatTime(date: number): string {
+		return new Date(date).toLocaleTimeString('it', {
+			hour: '2-digit',
+			minute: '2-digit'
+		});
+	}
 </script>
 
 <svelte:head>
 	<title>Test fotocamera</title>
 </svelte:head>
+
+<svelte:window on:pagehide={leave} />
 
 <!--  -->
 
@@ -239,6 +314,18 @@
 					{/if}
 				</div>
 			</Button>
+			<label class="flex flex-row items-center justify-between space-x-4">
+				<span>Versione</span>
+				<select
+					class="grow min-w-0 border-2 border-black rounded-lg"
+					value={preferred}
+					disabled={status === 'loading'}
+					on:change={changeBuild}
+				>
+					<option value="webgpu">GPU (veloce)</option>
+					<option value="wasm">CPU (lenta)</option>
+				</select>
+			</label>
 			{#if status === 'idle' && !detector}
 				<p>
 					La prima volta scarica circa 45 MB. Le immagini restano sul telefono.
@@ -257,12 +344,15 @@
 					<dd>{current ? formatPercent(current.confidence) : '—'}</dd>
 					<dt>Modello ({detector?.backend})</dt>
 					<dd>{Math.round(detection.inferenceTime)} ms</dd>
-					<dt>Tra due letture</dt>
-					<dd>{Math.round(frameTime)} ms</dd>
+					<dt>Letture</dt>
+					<dd>{runs[0]?.readings ?? 0}</dd>
+					<dt>Durata</dt>
+					<dd>{Math.round(runs[0]?.seconds ?? 0)} s</dd>
 					<dt>Movimento</dt>
-					<dd>{detection.motion.toFixed(1)}</dd>
+					<dd>{motion.toFixed(1)}</dd>
 				</dl>
 			</div>
+			<Button color="red" on:click={() => (stopRequested = true)}>Ferma</Button>
 		{/if}
 
 		{#if played.length > 0}
@@ -297,6 +387,34 @@
 										? 'in movimento'
 										: `${Math.round(card.delay)} ms`}
 								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+
+		{#if status === 'idle' && runs.length > 0}
+			<div>
+				<h2 class="display text-xl">Ultime prove</h2>
+				<table class="w-full text-right tabular-nums">
+					<thead>
+						<tr>
+							<th class="text-left">Ora</th>
+							<th class="text-left">Vers.</th>
+							<th class="text-left">Fine</th>
+							<th>Letture</th>
+							<th>Durata</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each runs as run}
+							<tr class="border-t border-black">
+								<td class="text-left">{formatTime(run.date)}</td>
+								<td class="text-left">{BUILDS[run.backend]}</td>
+								<td class="text-left">{ENDS[run.end]}</td>
+								<td>{run.readings}</td>
+								<td>{Math.round(run.seconds)} s</td>
 							</tr>
 						{/each}
 					</tbody>
