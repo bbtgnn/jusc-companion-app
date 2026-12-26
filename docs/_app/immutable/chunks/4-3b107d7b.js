@@ -1,0 +1,1 @@
+import{default as e}from"../components/pages/tests/camera/_page.svelte-a80c1c3f.js";import"./index-d689d625.js";import"./button-5a0ec0f0.js";import"./preload-helper-6110d5db.js";export{e as component};
