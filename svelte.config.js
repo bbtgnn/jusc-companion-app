@@ -15,11 +15,11 @@ const config = {
 	],
 
 	kit: {
-		// /docs because of github pages
+		// Published on github pages by .github/workflows/deploy.yml
 		adapter: adapter({
 			// default options are shown
-			pages: 'docs',
-			assets: 'docs',
+			pages: 'build',
+			assets: 'build',
 			fallback: null,
 			precompress: false
 		}),
