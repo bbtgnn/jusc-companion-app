@@ -67,12 +67,17 @@
 
 <div class="px-6 py-9 flex flex-col flex-nowrap items-stretch grow space-y-6">
 	<!-- Papi & related -->
-	<LoopButton name="papi" src={tracks.papi.src} on:click={startPapi} grow
-		>Papi</LoopButton
+	<LoopButton
+		color="pink"
+		name="papi"
+		src={tracks.papi.src}
+		on:click={startPapi}
+		grow>Papi</LoopButton
 	>
 
 	<SequenceButton
 		bind:this={numbers}
+		color="yellow"
 		disabled={!isPapiPlaying}
 		srcSet={numbersSrc}
 		grow
@@ -84,18 +89,26 @@
 	<div class="grow shrink-0 flex flex-row flex-nowrap space-x-6">
 		<LoopButton
 			name="mamacita"
+			color="orange"
 			disabled={!isPapiPlaying}
 			grow
 			src={tracks.mamacita.src}
 			on:click={stopPapi}>Mamacita</LoopButton
 		>
-		<Button grow disabled={!isPapiPlaying} on:click={stopPapi}>Stop</Button>
+		<Button color="red" grow disabled={!isPapiPlaying} on:click={stopPapi}
+			>Stop</Button
+		>
 	</div>
 
 	<div class="h-3" />
 
 	<!-- Mambo salentino -->
-	<LoopButton name="mambo" grow lock disableOnLock src={tracks.mambo.src}
-		>Mambo Salentino</LoopButton
+	<LoopButton
+		color="blue"
+		name="mambo"
+		grow
+		lock
+		disableOnLock
+		src={tracks.mambo.src}>Mambo Salentino</LoopButton
 	>
 </div>

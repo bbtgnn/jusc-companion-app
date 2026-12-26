@@ -23,7 +23,7 @@
 <script lang="ts">
 	import { onMount, createEventDispatcher } from 'svelte';
 
-	import Button from './button.svelte';
+	import Button, { type ButtonColor } from './button.svelte';
 	import Spinner from './spinner.svelte';
 
 	//
@@ -34,6 +34,7 @@
 	export let loop = false;
 
 	export let grow = false;
+	export let color: ButtonColor = 'white';
 	export let lock = false;
 	export let disableOnLock = false;
 
@@ -155,6 +156,7 @@
 
 <Button
 	{grow}
+	{color}
 	on:click={click}
 	{lock}
 	{disableOnLock}

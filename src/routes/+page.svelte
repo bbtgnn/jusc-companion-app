@@ -32,7 +32,7 @@
 
 <div
 	class="
-    bg-gray-300 pl-6 pr-7 pb-5 pt-6 space-x-8 h-24
+    bg-pop-yellow border-b-2 border-black pl-6 pr-7 pb-5 pt-6 space-x-8 h-24
     flex flex-row flex-nowrap items-stretch shrink-0
 "
 >

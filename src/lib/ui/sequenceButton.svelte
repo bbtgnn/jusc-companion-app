@@ -3,13 +3,14 @@
 	import type { HowlSrc } from './loopButton.svelte';
 	import { Howl } from 'howler';
 
-	import Button from './button.svelte';
+	import Button, { type ButtonColor } from './button.svelte';
 
 	//
 
 	export let srcSet: Array<HowlSrc>;
 
 	export let grow = false;
+	export let color: ButtonColor = 'white';
 	export let disabled = false;
 
 	//
@@ -54,6 +55,6 @@
 
 <!--  -->
 
-<Button {grow} on:click={click} disabled={disabled || isFinished}>
+<Button {grow} {color} on:click={click} disabled={disabled || isFinished}>
 	<slot {index} />
 </Button>

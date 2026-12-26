@@ -78,7 +78,7 @@
 
 <!--  -->
 
-<Button on:click={start} {disabled} bind:locked lock disableOnLock>
+<Button on:click={start} color="blue" {disabled} bind:locked lock disableOnLock>
 	<div class="p-3 flex flex-row flex-nowrap justify-between">
 		<p>
 			<span class="sr-only">{formatTime(currentTime)}</span>
