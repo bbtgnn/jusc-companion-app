@@ -51,18 +51,28 @@
 	}
 
 	//
+
+	let numbers: SequenceButton;
+
+	function startPapi() {
+		stopMamacita();
+		// Starting papi again also starts the count again
+		numbers.reset();
+	}
+
+	//
 </script>
 
 <!--  -->
 
 <div class="px-6 py-9 flex flex-col flex-nowrap items-stretch grow space-y-6">
 	<!-- Papi & related -->
-	<LoopButton name="papi" src={tracks.papi.src} on:click={stopMamacita} grow
+	<LoopButton name="papi" src={tracks.papi.src} on:click={startPapi} grow
 		>Papi</LoopButton
 	>
 
 	<SequenceButton
-		name="ok"
+		bind:this={numbers}
 		disabled={!isPapiPlaying}
 		srcSet={numbersSrc}
 		grow

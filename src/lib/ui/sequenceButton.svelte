@@ -4,11 +4,8 @@
 	import { Howl } from 'howler';
 
 	import Button from './button.svelte';
-	import Spinner from './spinner.svelte';
 
 	//
-
-	export let name: string;
 
 	export let srcSet: Array<HowlSrc>;
 
@@ -17,101 +14,46 @@
 
 	//
 
-	name;
-
-	// Check that srcset length is > 2
-
-	let index: number;
-	let howlCurrent: Howl | null;
-	let howlNext: Howl;
-
-	function setup() {
-		// Creating howls
-		index = 0;
-		howlCurrent = null;
-		howlNext = createHowl(srcSet[0]);
-	}
+	// How many sounds have been played
+	let index = 0;
+	let howls: Array<Howl> = [];
 
 	onMount(() => {
-		setup();
-
-		// // Storing in store
-		// $howls[name] = {
-		// 	base: howl,
-		// 	copy: howlCopy,
-		// 	isPlaying: false
-		// };
-
-		// // On destroy
-		// return () => {
-		// 	delete $howls[name];
-		// };
+		howls = srcSet.map((src) => new Howl({ src, preload: true, html5: true }));
+		return () => howls.forEach((howl) => howl.unload());
 	});
 
 	//
 
-	function createHowl(src: HowlSrc) {
-		return new Howl({
-			src,
-			preload: true,
-			html5: true
-			// onstop: () => {
-			// 	$howls[name].isPlaying = false;
-			// },
-			// onend: () => {
-			// 	$howls[name].isPlaying = false;
-			// },
-			// onplay: () => {
-			// 	$howls[name].isPlaying = true;
-			// }
-		});
+	function stopCurrent() {
+		howls[index - 1]?.stop();
 	}
 
-	//
-
-	function play() {
-		if (howlCurrent) {
-			howlCurrent.stop();
-		}
-		howlNext.play();
-
-		index++;
-
-		howlCurrent = howlNext;
-		howlNext = createHowl(srcSet[index]);
+	export function reset() {
+		stopCurrent();
+		index = 0;
 	}
+
+	$: if (disabled) reset();
+
+	// After the last sound there is nothing left to play, until the next reset
+	let isFinished: boolean;
+	$: isFinished = index >= srcSet.length;
 
 	//
 
 	const dispatch = createEventDispatcher();
 
 	function click() {
-		play();
+		stopCurrent();
+		howls[index].play();
+		index++;
 		dispatch('click', {});
 	}
-
-	//
-
-	$: if (disabled) {
-		setup();
-		howlNext.stop();
-		howlCurrent?.stop();
-	}
-
-	//
-
-	// let isPlaying: boolean;
-	// $: isPlaying = $howls[name]?.isPlaying;
 </script>
 
 <!--  -->
 
-<Button {grow} on:click={click} bind:disabled>
+<Button {grow} on:click={click} disabled={disabled || isFinished}>
 	<slot {index} />
-	<!--  -->
-	<!-- {#if isPlaying}
-		<div class="absolute right-4 top-4">
-			<Spinner />
-		</div>
-	{/if} -->
 </Button>

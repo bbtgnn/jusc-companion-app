@@ -8,3 +8,10 @@ declare namespace App {
 	// interface PublicEnv {}
 	// interface Session {}
 }
+
+// Screen Wake Lock API: missing from the DOM types of TypeScript 4.7
+interface Navigator {
+	readonly wakeLock?: {
+		request(type: 'screen'): Promise<{ release(): Promise<void> }>;
+	};
+}

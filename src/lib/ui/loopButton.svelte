@@ -43,26 +43,36 @@
 
 	let howl: Howl;
 	let howlCopy: Howl;
+	let hasFailed = false;
 
 	onMount(() => {
-		// Creating howls
+		createHowls();
+		return () => {
+			howls.update((records) => {
+				delete records[name];
+				return records;
+			});
+			unloadHowls();
+		};
+	});
+
+	//
+
+	function createHowls() {
+		hasFailed = false;
 		howl = createHowl(src);
 		howlCopy = createHowl(src);
-
-		// Storing in store
 		$howls[name] = {
 			base: howl,
 			copy: howlCopy,
 			isPlaying: false
 		};
+	}
 
-		// On destroy
-		return () => {
-			delete $howls[name];
-		};
-	});
-
-	//
+	function unloadHowls() {
+		howl.unload();
+		howlCopy.unload();
+	}
 
 	function createHowl(src: HowlSrc) {
 		return new Howl({
@@ -70,21 +80,42 @@
 			preload: true,
 			html5: true,
 			loop,
-			onstop: () => {
-				$howls[name].isPlaying = false;
-			},
-			onend: () => {
-				$howls[name].isPlaying = false;
-			},
-			onplay: () => {
-				$howls[name].isPlaying = true;
+			onstop: updateIsPlaying,
+			onend: updateIsPlaying,
+			onplay: updateIsPlaying,
+			onloaderror: onError,
+			onplayerror: onError
+		});
+	}
+
+	function onError() {
+		hasFailed = true;
+		updateIsPlaying();
+		// Nothing is playing, so the button must be clickable again
+		if (disableOnLock && !$howls[name]?.isPlaying) locked = false;
+	}
+
+	// The state is read from both howls, not deduced from the event: a `stop` on
+	// a howl that is still loading is fired later, when the other may be playing
+	function updateIsPlaying() {
+		howls.update((records) => {
+			const record = records[name];
+			if (record) {
+				record.isPlaying = record.base.playing() || record.copy.playing();
 			}
+			return records;
 		});
 	}
 
 	//
 
 	function play() {
+		// Howler never retries a failed sound: it has to be created again
+		if (hasFailed) {
+			unloadHowls();
+			createHowls();
+		}
+
 		if (!howl.playing()) {
 			howlCopy.stop();
 			howl.play();
@@ -134,7 +165,9 @@
 	<slot />
 	<!--  -->
 	{#if isPlaying}
-		<div class="absolute right-4 top-4">
+		<div
+			class="absolute right-4 inset-y-0 flex items-center overflow-hidden pointer-events-none"
+		>
 			<Spinner />
 		</div>
 	{/if}
