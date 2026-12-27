@@ -20,6 +20,9 @@ const FORGET_AFTER = 10_000;
 const MIN_PAIR_DISTANCE = 2.5;
 const MAX_PAIR_DISTANCE = 10;
 
+/** Movement of a corner between two readings, relative to the corner size */
+const MAX_SHIFT = 1.5;
+
 export interface TopCard {
 	code: string;
 	/** Average of the readings that led to this card */
@@ -32,7 +35,7 @@ interface VisibleCard extends TopCard {
 	 * visible
 	 */
 	pairConfidence: number;
-	area: Area;
+	corners: Array<Pip>;
 }
 
 /**
@@ -52,6 +55,12 @@ export class TopCardTracker {
 	private lastSeen = new Map<string, number>();
 	/** The cards above that have been on top, or that have shown two corners */
 	private confirmed = new Set<string>();
+	/** Where the corners of the cards above were */
+	private places = new Map<string, Array<Pip>>();
+	/** Cards that show two corners, even if they are under the current one */
+	private exposed = new Set<string>();
+	/** The current card shows two corners: nothing is over it */
+	private isCurrentWhole = false;
 	private readings: Array<VisibleCard> = [];
 
 	/** Returns the card only when it has just become the top one */
@@ -64,6 +73,7 @@ export class TopCardTracker {
 			if (now - time <= FORGET_AFTER) continue;
 			this.lastSeen.delete(code);
 			this.confirmed.delete(code);
+			this.places.delete(code);
 		}
 		if (this.current && !this.lastSeen.has(this.current.code)) {
 			this.current = null;
@@ -74,6 +84,16 @@ export class TopCardTracker {
 			.filter((card) => this.lastSeen.has(card.code))
 			.forEach((card) => this.lastSeen.set(card.code, now));
 
+		const current = visible.find((card) => card.code === this.current?.code);
+		this.isCurrentWhole = !!current && current.pairConfidence > 0;
+
+		// They follow the movements of the phone. A single card that jumps doesn't:
+		// it was picked up
+		const hasPhoneMoved = !!current && this.hasMoved(current);
+		visible
+			.filter((card) => this.places.has(card.code))
+			.filter((card) => hasPhoneMoved || !this.hasMoved(card))
+			.forEach((card) => this.places.set(card.code, card.corners));
 		const top = this.chooseTop(visible);
 		this.isSettled = visible.length === 0;
 
@@ -82,6 +102,7 @@ export class TopCardTracker {
 			// These cards are under the current one: they aren't new anymore
 			if (top) {
 				this.remember(visible, now);
+				if (this.isCurrentWhole) this.expose(visible);
 				this.isSettled = true;
 			}
 			return null;
@@ -89,7 +110,10 @@ export class TopCardTracker {
 
 		if (this.readings[0]?.code !== top.code) this.readings = [];
 		this.readings.push(top);
-		if (this.readings.length < this.countNeededReadings(isMovingIn(top.area)))
+		if (
+			this.readings.length <
+			this.countNeededReadings(isMovingIn(getArea(top.corners)))
+		)
 			return null;
 
 		const sum = this.readings.reduce((acc, r) => acc + r.confidence, 0);
@@ -100,29 +124,65 @@ export class TopCardTracker {
 		this.readings = [];
 		this.isSettled = true;
 		this.confirmed.add(top.code);
+		this.places.clear();
 		this.remember(visible, now);
+		this.exposed.clear();
+		this.expose(visible);
 		return this.current;
 	}
 
 	private remember(visible: Array<VisibleCard>, now: number) {
 		for (const card of visible) {
 			this.lastSeen.set(card.code, now);
+			// A card that has moved may be the next top one: see isBack
+			if (!this.places.has(card.code)) {
+				this.places.set(card.code, card.corners);
+			}
 			if (card.pairConfidence > 0) this.confirmed.add(card.code);
 		}
 	}
 
+	private expose(visible: Array<VisibleCard>) {
+		for (const card of visible) {
+			if (card.pairConfidence > 0) this.exposed.add(card.code);
+		}
+	}
+
+	/** None of its corners is where it was */
+	private hasMoved(card: VisibleCard): boolean {
+		const before = this.places.get(card.code) ?? [];
+		return card.corners.every((a) =>
+			before.every((b) => getDistance(a, b) > MAX_SHIFT)
+		);
+	}
+
 	/**
+	 * The card was already there, so it isn't the new top one.
+	 *
 	 * A single corner may have been a mistake, e.g. a half-covered 10 of diamonds:
 	 * it doesn't count, if now the card shows two corners
 	 */
 	private isKnown(card: VisibleCard): boolean {
 		return card.pairConfidence > 0
-			? this.confirmed.has(card.code)
+			? this.confirmed.has(card.code) && !this.isBack(card)
 			: this.lastSeen.has(card.code);
+	}
+
+	/**
+	 * The card was picked up and played again, or there are two of them: it's in a
+	 * new place, or it was covered by the current card and now it's the other way
+	 * round
+	 */
+	private isBack(card: VisibleCard): boolean {
+		if (!this.current || card.code === this.current.code) return false;
+		if (card.pairConfidence < SURE_CONFIDENCE) return false;
+		const isUncovered = !this.isCurrentWhole && !this.exposed.has(card.code);
+		return isUncovered || this.hasMoved(card);
 	}
 
 	private countNeededReadings(isMoving: boolean): number {
 		const confidence = Math.min(...this.readings.map((r) => r.pairConfidence));
+		if (this.confirmed.has(this.readings[0].code)) return STABLE_READINGS;
 		if (confidence >= SURE_CONFIDENCE && !isMoving) return 1;
 		return confidence >= CLEAR_CONFIDENCE
 			? CLEAR_STABLE_READINGS
@@ -156,7 +216,7 @@ function groupPips(pips: Array<Pip>): Array<VisibleCard> {
 		code,
 		confidence: Math.max(...group.map((pip) => pip.confidence)),
 		pairConfidence: getPairConfidence(group),
-		area: getArea(group)
+		corners: group
 	}));
 }
 
@@ -171,7 +231,12 @@ function getPairConfidence(pips: Array<Pip>): number {
 }
 
 function areOpposite(a: Pip, b: Pip): boolean {
-	const size = (pip: Pip) => Math.max(pip.width, pip.height);
-	const distance = Math.hypot(a.x - b.x, a.y - b.y) / ((size(a) + size(b)) / 2);
+	const distance = getDistance(a, b);
 	return distance >= MIN_PAIR_DISTANCE && distance <= MAX_PAIR_DISTANCE;
+}
+
+/** Relative to the corner size */
+function getDistance(a: Pip, b: Pip): number {
+	const size = (pip: Pip) => Math.max(pip.width, pip.height);
+	return Math.hypot(a.x - b.x, a.y - b.y) / ((size(a) + size(b)) / 2);
 }
